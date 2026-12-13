@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: kursach-kapustin
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REGISTRATION_CODE
+        sync: false

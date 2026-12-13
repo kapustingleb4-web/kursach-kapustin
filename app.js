@@ -1,0 +1,214 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const main = $('main'), modal = $('dialog'), nav = $('nav'), note = $('[role=status]');
+const cats = ['', 'Вредоносное ПО','Фишинг','НСД','Утечка данных','DoS/DDoS','Нарушение политики','Прочее'];
+const levels = ['', 'Низкий','Средний','Высокий','Критический'];
+const states = ['', 'Новый','В работе','Устранён','Закрыт'];
+const pages = ['Инциденты','Отчёты','Файлы','Журнал'];
+let user, records = [], timer, current = 0, request = 0;
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const options = (list, value, all) => list.map((name,i) => i || all ?
+    `<option value="${i}" ${i===value?'selected':''}>${name||all}</option>` : '').join('');
+const button = (text,action,cls='') => `<button type="button" class="${cls}" data-action="${action}">${text}</button>`;
+const now = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+function message(text){
+    if(modal.open){modal.querySelector('output').textContent=text;return}
+    clearTimeout(timer);
+    note.textContent=text;note.hidden=false;
+    timer=setTimeout(()=>note.hidden=true,4200);
+}
+async function api(op, data={}){
+    const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-App':'incidents'},
+        body:JSON.stringify({op,...data})});
+    if(res.status===401){location.reload();throw Error('Сеанс завершён')}
+    const result=await res.json();
+    if(!res.ok)throw Error(result.error||'Ошибка сервера');
+    return result;
+}
+function passwordFields(setup){
+    return `<label>${setup?'Новый пароль':'Пароль'}<input type="password" name="pwd" minlength="6" maxlength="64" autocomplete="${setup?'new':'current'}-password" required></label>
+    ${setup?'<label>Повторите пароль<input type="password" name="again" autocomplete="new-password" required></label>':''}`;
+}
+function credentials(form){
+    const data=Object.fromEntries(new FormData(form));
+    if('again' in data && data.again!==data.pwd)throw Error('Пароли не совпадают');
+    delete data.again;
+    return data;
+}
+async function start(){
+    const state=await api('state');
+    if(state.user)return enter(state.user);
+    showAuth(!state.configured);
+}
+function showAuth(register){
+    main.innerHTML=`<section class="auth panel">
+    <div class="line">
+    ${button('Вход','login',register?'':'active')}
+    ${button('Регистрация','register',register?'active':'')}
+    </div>
+    <p>${register?'Логин — до 32 символов, латинские буквы, цифры и подчёркивание. Пароль — от 6 до 64 символов.':'Введите логин и пароль для входа в реестр.'}</p>
+    <form><label>Логин<input name="name" autocomplete="username" pattern="[A-Za-z0-9_]{1,32}" maxlength="32" required autofocus></label>
+    ${passwordFields(register)}
+    ${register?'<label>Код приглашения<input type="password" name="invite" required autocomplete="off"></label><small>Реестр общий. Все пользователи могут добавлять, изменять и удалять записи.</small>':''}
+    <button class="primary">${register?'Зарегистрироваться':'Войти'}</button></form></section>`;
+    $('form').onsubmit=submit(async f=>enter((await api(register?'register':'login',credentials(f))).user));
+}
+function submit(fn){
+    return async e=>{
+        e.preventDefault();
+        const form=e.currentTarget, btn=form.querySelector('button.primary');
+        if(btn.disabled)return;
+        btn.disabled=true;
+        try{await fn(form)}catch(err){message(err.message)}finally{btn.disabled=false}
+    };
+}
+async function enter(name){
+    user=name;
+    nav.hidden=false;
+    $('#account').innerHTML=button(esc(user)+' · Пароль','password')+button('Выйти','logout');
+    await page(0);
+}
+function stats(){
+    const open=records.filter(x=>x[5]<3);
+    return '<div class="stats">'+[['Всего инцидентов',records.length],['Открытые',open.length],
+        ['Срочные',open.filter(x=>x[4]>=3).length],['Завершённые',records.length-open.length]]
+        .map(([k,v])=>`<div class="metric"><span class="muted">${k}</span> <b>${v}</b></div>`).join('')+'</div>';
+}
+function table(headers,body){
+    return `<div class="panel table"><table><thead><tr>${headers.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function listing(rows,readonly=false){
+    if(!rows.length)return '<div class="panel empty">Записей нет</div>';
+    return table(['№','Инцидент','Критичность','Статус','Обнаружен','Ответственный'],rows.map(x=>`
+    <tr><td class="muted">${x[0]}</td><td>${readonly?esc(x[1]):button(esc(x[1]),'edit-'+x[0],'link')}
+    <small>${cats[x[3]]} · ${esc(x[7]||'Актив не указан')}</small></td>
+    <td>${levels[x[4]]}</td>
+    <td>${states[x[5]]}</td>
+    <td>${esc(x[6])}</td><td>${esc(x[9]||'—')}</td></tr>`).join(''));
+}
+function registry(){
+    main.innerHTML+=`<div class="filters">
+    <input type="search" aria-label="Поиск" id="q" placeholder="Номер, название или актив">
+    <select id="cat" aria-label="Категория">${options(cats,0,'Все категории')}</select>
+    <select id="lev" aria-label="Критичность от">${options(levels.map(s=>s?'От уровня «'+s+'»':''),0,'Любая критичность')}</select>
+    <select id="st" aria-label="Статус">${options(states,0,'Все статусы')}</select>
+    <select id="sort" aria-label="Сортировка">${[[0,'Номер'],[6,'Дата'],[4,'Критичность'],[5,'Статус'],[1,'Название']].map(([i,k])=>`<option value="${i}-">${k} ↓</option><option value="${i}+">${k} ↑</option>`).join('')}</select>
+    <label>С<input id="from" type="date"></label><label>По<input id="to" type="date"></label>
+    ${button('Сбросить','page-0')}</div><div id="results"></div>`;
+    $('.filters').oninput=filter;
+    filter();
+}
+function filter(){
+    const val=id=>$('#'+id).value;
+    const q=val('q').trim().toLowerCase(), sort=val('sort'), k=Number(sort[0]);
+    const rows=records.filter(x=>(!q||String(x[0])===q||[x[1],x[7]].some(s=>s.toLowerCase().includes(q)))
+        && (!+val('cat')||x[3]===+val('cat')) && x[4]>=+val('lev') && (!+val('st')||x[5]===+val('st'))
+        && x[6]>=val('from') && (!val('to')||x[6].slice(0,10)<=val('to')));
+    rows.sort((a,b)=>(sort[1]==='-'?-1:1)*String(a[k]).localeCompare(String(b[k]),'ru',{numeric:true}));
+    $('#results').innerHTML=records.length?listing(rows)+`<p>Показано ${rows.length} из ${records.length}</p>`:
+        `<section class="panel empty"><h2>Реестр пока пуст</h2><p>Добавьте первый инцидент или загрузите семь учебных записей.</p>${button('Загрузить примеры','demo')}</section>`;
+}
+function report(){
+    let html=stats();
+    const oldest=records.filter(x=>x[5]<3).sort((a,b)=>a[6].localeCompare(b[6]))[0];
+    if(oldest)html+=`<p>Самый давний открытый инцидент — № ${oldest[0]} от ${esc(oldest[6])}</p><br>`;
+    html+='<div class="grid">';
+    for(const [title,i,labels] of [['По категориям',3,cats],['По критичности',4,levels],['По статусу',5,states],['По месяцам',6,null]]){
+        const groups=new Map();
+        for(const x of records){
+            const key=labels?labels[x[i]]:x[i].slice(0,7);
+            groups.set(key,(groups.get(key)||0)+1);
+        }
+        html+=`<section class="panel"><h2>${title}</h2>`+([...groups].sort().map(([name,n])=>
+            `<div class="bar">${esc(name)}<b>${n} · ${Math.round(n*100/records.length)}%</b></div>`).join('')||'Нет данных')+'</section>';
+    }
+    main.innerHTML+=html+'</div>';
+}
+async function page(i){
+    const seq=++request;
+    current=i;
+    nav.innerHTML=pages.map((s,j)=>button(s,'page-'+j,i===j?'active':'')).join('');
+    main.innerHTML='<p>Загрузка…</p>';
+    const data=await api(i===3?'log':'list');
+    if(seq!==request)return;
+    if(i!==3)records=data;
+    main.innerHTML=`<div class="line title"><h1>${['Реестр инцидентов','Сводный отчёт','Файлы и данные','Журнал действий'][i]}</h1>
+    ${i===0?button('Добавить инцидент','new','primary'):button('Обновить','page-'+i)}</div>`;
+    if(i===0)registry();
+    if(i===1)report();
+    if(i===2)main.innerHTML+=`<div class="grid"><section class="panel"><h2>Резервная копия</h2>
+    <p>Копия backup.dat хранится в базе данных. При восстановлении записи добавляются с новыми номерами.</p>
+    <div class="line">${button('Создать копию','backup','primary')+button('Восстановить','restore')}</div></section>
+    <section class="panel"><h2>Срочные инциденты</h2><p>В critical.dat попадут открытые записи высокой и критической важности.</p>
+    <div class="line">${button('Сформировать файл','urgent','primary')+button('Просмотреть','snapshot')}</div></section>
+    <section class="panel"><h2>Учебные данные</h2><p>Семь примеров для проверки фильтров и отчётов.</p>${button('Загрузить примеры','demo')}</section></div><br><div id="snapshot"></div>`;
+    if(i===3)main.innerHTML+=table(['Дата и время','Пользователь','Действие'],data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join(''));
+}
+function dialog(title,body,save,extra=''){
+    modal.innerHTML=`<form><h2>${title}</h2>${body}<output class="danger"></output>
+    <div class="actions">${extra}${button('Отмена','close')}<button class="primary">Сохранить</button></div></form>`;
+    modal.querySelector('form').onsubmit=submit(save);
+    modal.showModal();
+}
+function edit(x=[0,'','',7,2,1,now(),'','',user,'']){
+    const input=(i,name,max,attrs='')=>`<label class="${[1,2,10].includes(i)?'full':''}">${name}
+    <input name="f${i}" value="${esc(x[i])}" maxlength="${max}" ${attrs}></label>`;
+    const select=(i,name,values)=>`<label>${name}<select name="f${i}">${options(values,x[i])}</select></label>`;
+    dialog(x[0]?'Инцидент № '+x[0]:'Новый инцидент',
+        '<div class="grid">'+input(1,'Название',60,'required')+input(2,'Описание',120)+select(3,'Категория',cats)+
+        select(4,'Критичность',levels)+select(5,'Статус',states)+
+        input(6,'Обнаружен',16,'type="datetime-local" required min="2000-01-01T00:00" max="2100-12-31T23:59"')+
+        input(7,'Актив',40)+input(8,'Кто сообщил',30)+input(9,'Ответственный',30)+input(10,'Принятые меры',80)+'</div>',
+        async form=>{
+            const fields=new FormData(form);
+            const row=x.map((v,i)=>i===0?v:fields.get('f'+i).trim());
+            for(const i of [3,4,5])row[i]=Number(row[i]);
+            row[6]=row[6].replace('T',' ');
+            await api('save',{row});
+            modal.close();await page(0);message('Запись сохранена');
+        },x[0]?button('Удалить','delete-'+x[0],'danger'):'');
+    modal.querySelector('[name=f6]').value=x[6].replace(' ','T');
+}
+const confirmations={
+    demo:'Добавить семь учебных записей? При повторной загрузке появятся дубликаты.',
+    backup:'Сохранить текущий реестр? Предыдущая копия будет заменена.',
+    restore:'Добавить записи из копии? Существующие записи останутся, возможны дубликаты.',
+    urgent:'Обновить файл срочных инцидентов? Предыдущий файл будет заменён.'
+};
+async function action(code){
+    const [op,id]=code.split('-');
+    if(op==='login'||op==='register')return showAuth(op==='register');
+    if(op==='page')return page(+id);
+    if(op==='new')return edit();
+    if(op==='edit')return edit(records.find(r=>r[0]===+id));
+    if(op==='close')return modal.close();
+    if(op==='logout'){await api('logout');location.reload();return}
+    if(op==='password')return dialog('Смена пароля','<label>Текущий пароль<input name="old" type="password" autocomplete="current-password" required></label>'+passwordFields(true),async f=>{
+        await api('password',credentials(f));modal.close();message('Пароль изменён');
+    });
+    if(op==='delete'){
+        if(!confirm('Удалить инцидент № '+id+'?'))return;
+        await api('delete',{id:+id});modal.close();await page(0);message('Запись удалена');return;
+    }
+    if(op==='snapshot'){
+        const rows=await api(op);
+        if($('#snapshot'))$('#snapshot').innerHTML=listing(rows,true);
+        return;
+    }
+    if(confirmations[op]&&confirm(confirmations[op])){
+        await api(op);
+        await page(op==='demo'||op==='restore'?0:current);
+        message({demo:'Добавлено семь примеров',backup:'Копия сохранена',restore:'Записи добавлены из копии',urgent:'Файл сформирован'}[op]);
+    }
+}
+document.addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-action]');
+    if(!btn||btn.disabled)return;
+    btn.disabled=true;
+    try{await action(btn.dataset.action)}catch(err){message(err.message)}finally{btn.disabled=false}
+});
+start().catch(err=>{
+    main.innerHTML='<section class="panel"><h2>Не удалось открыть реестр</h2><p></p><button>Повторить</button></section>';
+    $('main p').textContent=err.message;
+    $('main button').onclick=()=>location.reload();
+});
