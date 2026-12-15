@@ -80,7 +80,7 @@ function table(headers,body){
 function listing(rows,readonly=false){
     if(!rows.length)return '<div class="panel empty">Записей нет</div>';
     return table(['№','Инцидент','Критичность','Статус','Обнаружен','Ответственный'],rows.map((x,index)=>`
-    <tr><td class="muted" title="ID: ${x[0]}">${index+1}</td><td>${readonly?esc(x[1]):button(esc(x[1]),'edit-'+x[0],'link')}
+    <tr><td class="muted">${index+1}</td><td>${readonly?esc(x[1]):button(esc(x[1]),'edit-'+x[0],'link')}
     <small>${cats[x[3]]} · ${esc(x[7]||'Актив не указан')}</small></td>
     <td>${levels[x[4]]}</td>
     <td>${states[x[5]]}</td>
@@ -88,11 +88,11 @@ function listing(rows,readonly=false){
 }
 function registry(){
     main.innerHTML+=`<div class="filters">
-    <input type="search" aria-label="Поиск" id="q" placeholder="ID, название или актив">
+    <input type="search" aria-label="Поиск" id="q" placeholder="Название или актив">
     <select id="cat" aria-label="Категория">${options(cats,0,'Все категории')}</select>
     <select id="lev" aria-label="Критичность от">${options(levels.map(s=>s?'От уровня «'+s+'»':''),0,'Любая критичность')}</select>
     <select id="st" aria-label="Статус">${options(states,0,'Все статусы')}</select>
-    <select id="sort" aria-label="Сортировка">${[[0,'ID'],[6,'Дата'],[4,'Критичность'],[5,'Статус'],[1,'Название']].map(([i,k])=>`<option value="${i}-">${k} ↓</option><option value="${i}+">${k} ↑</option>`).join('')}</select>
+    <select id="sort" aria-label="Сортировка"><option value="0-">По убыванию</option><option value="0+">По возрастанию</option>${[[6,'Дата'],[4,'Критичность'],[5,'Статус'],[1,'Название']].map(([i,k])=>`<option value="${i}-">${k} ↓</option><option value="${i}+">${k} ↑</option>`).join('')}</select>
     <label>С<input id="from" type="date"></label><label>По<input id="to" type="date"></label>
     ${button('Сбросить','page-0')}</div><div id="results"></div>`;
     $('.filters').oninput=filter;
@@ -101,7 +101,7 @@ function registry(){
 function filter(){
     const val=id=>$('#'+id).value;
     const q=val('q').trim().toLowerCase(), sort=val('sort'), k=Number(sort[0]);
-    const rows=records.filter(x=>(!q||String(x[0])===q||[x[1],x[7]].some(s=>s.toLowerCase().includes(q)))
+    const rows=records.filter(x=>(!q||[x[1],x[7]].some(s=>s.toLowerCase().includes(q)))
         && (!+val('cat')||x[3]===+val('cat')) && x[4]>=+val('lev') && (!+val('st')||x[5]===+val('st'))
         && x[6]>=val('from') && (!val('to')||x[6].slice(0,10)<=val('to')));
     rows.sort((a,b)=>(sort[1]==='-'?-1:1)*String(a[k]).localeCompare(String(b[k]),'ru',{numeric:true}));
@@ -111,7 +111,7 @@ function filter(){
 function report(){
     let html=stats();
     const oldest=records.filter(x=>x[5]<3).sort((a,b)=>a[6].localeCompare(b[6]))[0];
-    if(oldest)html+=`<p>Самый давний открытый инцидент — ID ${oldest[0]} от ${esc(oldest[6])}</p><br>`;
+    if(oldest)html+=`<p>Самый давний открытый инцидент — «${esc(oldest[1])}» от ${esc(oldest[6])}</p><br>`;
     html+='<div class="grid">';
     for(const [title,i,labels] of [['По категориям',3,cats],['По критичности',4,levels],['По статусу',5,states],['По месяцам',6,null]]){
         const groups=new Map();
@@ -137,12 +137,33 @@ async function page(i){
     if(i===0)registry();
     if(i===1)report();
     if(i===2)main.innerHTML+=`<div class="grid"><section class="panel"><h2>Резервная копия</h2>
-    <p>Копия backup.dat хранится в базе данных. При восстановлении весь реестр заменяется записями из копии. Номера сохраняются.</p>
+    <p>При восстановлении все текущие записи заменяются записями из резервной копии.</p>
     <div class="line">${button('Создать копию','backup','primary')+button('Восстановить','restore')}</div></section>
-    <section class="panel"><h2>Срочные инциденты</h2><p>В critical.dat попадут открытые записи высокой и критической важности.</p>
-    <div class="line">${button('Сформировать файл','urgent','primary')+button('Просмотреть','snapshot')}</div></section>
+    <section class="panel"><h2>Срочные инциденты</h2><p>В список попадут открытые записи высокой и критической важности.</p>
+    <div class="line">${button('Сформировать список','urgent','primary')+button('Просмотреть','snapshot')}</div></section>
+    <section class="panel"><h2>Отчёт по всем инцидентам</h2><p>Все записи реестра в формате JSON.</p>${button('Открыть отчёт','export','primary')}</section>
     <section class="panel"><h2>Учебные данные</h2><p>Семь примеров для проверки фильтров и отчётов.</p>${button('Загрузить примеры','demo')}</section></div><br><div id="snapshot"></div>`;
-    if(i===3)main.innerHTML+=table(['Дата и время','Пользователь','Действие'],data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join(''));
+    if(i===3)main.innerHTML+=table(['Дата и время','Пользователь','Действие'],data.map(r=>'<tr>'+r.map((v,j)=>'<td>'+esc(j===2?v.replace(/^(Добавлена|Удалена|Изменена) запись № \d+$/,'$1 запись'):v)+'</td>').join('')+'</tr>').join(''));
+}
+function exportWindow(rows){
+    const items=rows.map((x,i)=>({
+        '№':i+1,'Название':x[1],'Описание':x[2],'Категория':cats[x[3]],
+        'Критичность':levels[x[4]],'Статус':states[x[5]],'Обнаружен':x[6],
+        'Актив':x[7],'Кто сообщил':x[8],'Ответственный':x[9],'Принятые меры':x[10]
+    }));
+    const data={'Дата формирования':new Date().toISOString(),'Всего инцидентов':items.length,'Инциденты':items};
+    dialog('Отчёт по всем инцидентам','<p>Всего инцидентов: '+items.length+'. В отчёт войдут все записи без учёта фильтров.</p>',()=>{
+        const file=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'});
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(file);
+        link.download='Инциденты_'+now().slice(0,10)+'.json';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        modal.close();
+    });
+    modal.querySelector('button.primary').textContent='Скачать JSON';
 }
 function dialog(title,body,save,extra=''){
     modal.innerHTML=`<form><h2>${title}</h2>${body}<output class="danger"></output>
@@ -154,7 +175,7 @@ function edit(x=[0,'','',7,2,1,now(),'','',user,'']){
     const input=(i,name,max,attrs='')=>`<label class="${[1,2,10].includes(i)?'full':''}">${name}
     <input name="f${i}" value="${esc(x[i])}" maxlength="${max}" ${attrs}></label>`;
     const select=(i,name,values)=>`<label>${name}<select name="f${i}">${options(values,x[i])}</select></label>`;
-    dialog(x[0]?'Инцидент ID '+x[0]:'Новый инцидент',
+    dialog(x[0]?'Редактирование инцидента':'Новый инцидент',
         '<div class="grid">'+input(1,'Название',60,'required')+input(2,'Описание',120)+select(3,'Категория',cats)+
         select(4,'Критичность',levels)+select(5,'Статус',states)+
         input(6,'Обнаружен',16,'type="datetime-local" required min="2000-01-01T00:00" max="2100-12-31T23:59"')+
@@ -186,7 +207,7 @@ async function action(code){
         await api('password',credentials(f));modal.close();message('Пароль изменён');
     });
     if(op==='delete'){
-        if(!confirm('Удалить инцидент с ID '+id+'?'))return;
+        if(!confirm('Удалить инцидент «'+records.find(x=>x[0]===+id)[1]+'»?'))return;
         await api('delete',{id:+id});modal.close();await page(0);message('Запись удалена');return;
     }
     if(op==='restore'){
@@ -199,6 +220,7 @@ async function action(code){
         message('Реестр восстановлен. Записей: '+count);
         return;
     }
+    if(op==='export')return exportWindow(await api('list'));
     if(op==='snapshot'){
         const rows=await api(op);
         if($('#snapshot'))$('#snapshot').innerHTML=listing(rows,true);
@@ -207,7 +229,7 @@ async function action(code){
     if(confirmations[op]&&confirm(confirmations[op])){
         await api(op);
         await page(op==='demo'?0:current);
-        message({demo:'Добавлено семь примеров',backup:'Копия сохранена',urgent:'Файл сформирован'}[op]);
+        message({demo:'Добавлено семь примеров',backup:'Копия сохранена',urgent:'Список сформирован'}[op]);
     }
 }
 document.addEventListener('click',async e=>{
