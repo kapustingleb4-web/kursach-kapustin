@@ -79,8 +79,8 @@ function table(headers,body){
 }
 function listing(rows,readonly=false){
     if(!rows.length)return '<div class="panel empty">Записей нет</div>';
-    return table(['№','Инцидент','Критичность','Статус','Обнаружен','Ответственный'],rows.map(x=>`
-    <tr><td class="muted">${x[0]}</td><td>${readonly?esc(x[1]):button(esc(x[1]),'edit-'+x[0],'link')}
+    return table(['№','Инцидент','Критичность','Статус','Обнаружен','Ответственный'],rows.map((x,index)=>`
+    <tr><td class="muted" title="ID: ${x[0]}">${index+1}</td><td>${readonly?esc(x[1]):button(esc(x[1]),'edit-'+x[0],'link')}
     <small>${cats[x[3]]} · ${esc(x[7]||'Актив не указан')}</small></td>
     <td>${levels[x[4]]}</td>
     <td>${states[x[5]]}</td>
@@ -88,11 +88,11 @@ function listing(rows,readonly=false){
 }
 function registry(){
     main.innerHTML+=`<div class="filters">
-    <input type="search" aria-label="Поиск" id="q" placeholder="Номер, название или актив">
+    <input type="search" aria-label="Поиск" id="q" placeholder="ID, название или актив">
     <select id="cat" aria-label="Категория">${options(cats,0,'Все категории')}</select>
     <select id="lev" aria-label="Критичность от">${options(levels.map(s=>s?'От уровня «'+s+'»':''),0,'Любая критичность')}</select>
     <select id="st" aria-label="Статус">${options(states,0,'Все статусы')}</select>
-    <select id="sort" aria-label="Сортировка">${[[0,'Номер'],[6,'Дата'],[4,'Критичность'],[5,'Статус'],[1,'Название']].map(([i,k])=>`<option value="${i}-">${k} ↓</option><option value="${i}+">${k} ↑</option>`).join('')}</select>
+    <select id="sort" aria-label="Сортировка">${[[0,'ID'],[6,'Дата'],[4,'Критичность'],[5,'Статус'],[1,'Название']].map(([i,k])=>`<option value="${i}-">${k} ↓</option><option value="${i}+">${k} ↑</option>`).join('')}</select>
     <label>С<input id="from" type="date"></label><label>По<input id="to" type="date"></label>
     ${button('Сбросить','page-0')}</div><div id="results"></div>`;
     $('.filters').oninput=filter;
@@ -111,7 +111,7 @@ function filter(){
 function report(){
     let html=stats();
     const oldest=records.filter(x=>x[5]<3).sort((a,b)=>a[6].localeCompare(b[6]))[0];
-    if(oldest)html+=`<p>Самый давний открытый инцидент — № ${oldest[0]} от ${esc(oldest[6])}</p><br>`;
+    if(oldest)html+=`<p>Самый давний открытый инцидент — ID ${oldest[0]} от ${esc(oldest[6])}</p><br>`;
     html+='<div class="grid">';
     for(const [title,i,labels] of [['По категориям',3,cats],['По критичности',4,levels],['По статусу',5,states],['По месяцам',6,null]]){
         const groups=new Map();
@@ -154,7 +154,7 @@ function edit(x=[0,'','',7,2,1,now(),'','',user,'']){
     const input=(i,name,max,attrs='')=>`<label class="${[1,2,10].includes(i)?'full':''}">${name}
     <input name="f${i}" value="${esc(x[i])}" maxlength="${max}" ${attrs}></label>`;
     const select=(i,name,values)=>`<label>${name}<select name="f${i}">${options(values,x[i])}</select></label>`;
-    dialog(x[0]?'Инцидент № '+x[0]:'Новый инцидент',
+    dialog(x[0]?'Инцидент ID '+x[0]:'Новый инцидент',
         '<div class="grid">'+input(1,'Название',60,'required')+input(2,'Описание',120)+select(3,'Категория',cats)+
         select(4,'Критичность',levels)+select(5,'Статус',states)+
         input(6,'Обнаружен',16,'type="datetime-local" required min="2000-01-01T00:00" max="2100-12-31T23:59"')+
@@ -186,7 +186,7 @@ async function action(code){
         await api('password',credentials(f));modal.close();message('Пароль изменён');
     });
     if(op==='delete'){
-        if(!confirm('Удалить инцидент № '+id+'?'))return;
+        if(!confirm('Удалить инцидент с ID '+id+'?'))return;
         await api('delete',{id:+id});modal.close();await page(0);message('Запись удалена');return;
     }
     if(op==='restore'){
