@@ -1,3 +1,4 @@
+import hashlib
 import os
 import psycopg2
 import json
@@ -34,7 +35,7 @@ def sync_file(op):
 
 
 def call(op, user='', *args):
-    if op in ('restore', 'snapshot'):
+    if op == 'snapshot':
         sync_file(op)
     payload = ''.join(str(x) + '\0' for x in (op, user, *args))
     result = subprocess.run(['./web-api'], input=payload.encode(), stdout=subprocess.PIPE,
@@ -87,10 +88,6 @@ def api(data, token, headers):
             del sessions[key]
     user = sessions.get(token, ('', 0))[0]
     op = data['op']
-    if op == 'register':
-        code = data.get('invite')
-        check(isinstance(code, str) and secrets.compare_digest(code.encode(), os.environ['REGISTRATION_CODE'].encode()),
-              'Неверный код приглашения.')
     if op == 'state':
         return {'user': user, 'configured': bool(user) or call('configured') == '1'}
     if op in ('register', 'login', 'password'):
@@ -115,6 +112,16 @@ def api(data, token, headers):
         raise PermissionError()
     if op in ('list', 'log', 'snapshot'):
         return rows(op, user)
+    if op in ('preview', 'restore'):
+        sync_file('restore')
+        path = Path('data/backup.dat')
+        check(path.is_file(), 'Сначала создайте резервную копию.')
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if op == 'preview':
+            return {'count': int(call('preview', user)), 'digest': digest}
+        check(data.get('digest') == digest, 'Копия изменилась. Подтвердите восстановление заново.')
+        call('restore', user)
+        return {}
     if op == 'save':
         validate(data['row'])
         call(op, user, *data['row'])
@@ -123,7 +130,7 @@ def api(data, token, headers):
         call(op, user, data['id'])
     elif op == 'demo':
         call(op, user, *(v for row in examples for v in row))
-    elif op in ('backup', 'restore', 'urgent', 'logout'):
+    elif op in ('backup', 'urgent', 'logout'):
         if op == 'logout':
             sessions.pop(token, None)
             headers.append(('Set-Cookie', 'sid=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict; Secure'))

@@ -27,7 +27,7 @@ async function api(op, data={}){
 }
 function passwordFields(setup){
     return `<label>${setup?'Новый пароль':'Пароль'}<input type="password" name="pwd" minlength="6" maxlength="64" autocomplete="${setup?'new':'current'}-password" required></label>
-    ${setup?'<label>Повторите пароль<input type="password" name="again" autocomplete="new-password" required></label>':''}`;
+    ${setup?'<small>Длина пароля — от 6 до 64 символов.</small><label>Повторите пароль<input type="password" name="again" autocomplete="new-password" required></label>':''}`;
 }
 function credentials(form){
     const data=Object.fromEntries(new FormData(form));
@@ -46,10 +46,10 @@ function showAuth(register){
     ${button('Вход','login',register?'':'active')}
     ${button('Регистрация','register',register?'active':'')}
     </div>
-    <p>${register?'Логин — до 32 символов, латинские буквы, цифры и подчёркивание. Пароль — от 6 до 64 символов.':'Введите логин и пароль для входа в реестр.'}</p>
+    <p>${register?'Логин — до 32 символов, латинские буквы, цифры и подчёркивание.':'Введите логин и пароль для входа в реестр.'}</p>
     <form><label>Логин<input name="name" autocomplete="username" pattern="[A-Za-z0-9_]{1,32}" maxlength="32" required autofocus></label>
     ${passwordFields(register)}
-    ${register?'<label>Код приглашения<input type="password" name="invite" required autocomplete="off"></label><small>Реестр общий. Все пользователи могут добавлять, изменять и удалять записи.</small>':''}
+    ${register?'<small>Реестр общий. Все пользователи могут добавлять, изменять и удалять записи.</small>':''}
     <button class="primary">${register?'Зарегистрироваться':'Войти'}</button></form></section>`;
     $('form').onsubmit=submit(async f=>enter((await api(register?'register':'login',credentials(f))).user));
 }
@@ -137,7 +137,7 @@ async function page(i){
     if(i===0)registry();
     if(i===1)report();
     if(i===2)main.innerHTML+=`<div class="grid"><section class="panel"><h2>Резервная копия</h2>
-    <p>Копия backup.dat хранится в базе данных. При восстановлении записи добавляются с новыми номерами.</p>
+    <p>Копия backup.dat хранится в базе данных. При восстановлении весь реестр заменяется записями из копии. Номера сохраняются.</p>
     <div class="line">${button('Создать копию','backup','primary')+button('Восстановить','restore')}</div></section>
     <section class="panel"><h2>Срочные инциденты</h2><p>В critical.dat попадут открытые записи высокой и критической важности.</p>
     <div class="line">${button('Сформировать файл','urgent','primary')+button('Просмотреть','snapshot')}</div></section>
@@ -172,7 +172,6 @@ function edit(x=[0,'','',7,2,1,now(),'','',user,'']){
 const confirmations={
     demo:'Добавить семь учебных записей? При повторной загрузке появятся дубликаты.',
     backup:'Сохранить текущий реестр? Предыдущая копия будет заменена.',
-    restore:'Добавить записи из копии? Существующие записи останутся, возможны дубликаты.',
     urgent:'Обновить файл срочных инцидентов? Предыдущий файл будет заменён.'
 };
 async function action(code){
@@ -190,6 +189,16 @@ async function action(code){
         if(!confirm('Удалить инцидент № '+id+'?'))return;
         await api('delete',{id:+id});modal.close();await page(0);message('Запись удалена');return;
     }
+    if(op==='restore'){
+        const {count,digest}=await api('preview');
+        const question=count ? 'Заменить весь общий реестр копией? Записей в копии: '+count+'.' :
+            'Копия пустая. Удалить все инциденты из общего реестра?';
+        if(!confirm(question+'\nВсе изменения после создания копии будут потеряны для всех пользователей.'))return;
+        await api('restore',{digest});
+        await page(0);
+        message('Реестр восстановлен. Записей: '+count);
+        return;
+    }
     if(op==='snapshot'){
         const rows=await api(op);
         if($('#snapshot'))$('#snapshot').innerHTML=listing(rows,true);
@@ -197,8 +206,8 @@ async function action(code){
     }
     if(confirmations[op]&&confirm(confirmations[op])){
         await api(op);
-        await page(op==='demo'||op==='restore'?0:current);
-        message({demo:'Добавлено семь примеров',backup:'Копия сохранена',restore:'Записи добавлены из копии',urgent:'Файл сформирован'}[op]);
+        await page(op==='demo'?0:current);
+        message({demo:'Добавлено семь примеров',backup:'Копия сохранена',urgent:'Файл сформирован'}[op]);
     }
 }
 document.addEventListener('click',async e=>{

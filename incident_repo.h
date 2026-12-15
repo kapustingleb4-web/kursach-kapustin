@@ -46,6 +46,7 @@ public:
     Summary summary();
 
     int importAll(const vector<Incident>& list, const string& user);
+    int restoreAll(const vector<Incident>& list, const string& user);
 
 private:
     vector<Incident> select(const string& queryName, const vector<string>& params = {});

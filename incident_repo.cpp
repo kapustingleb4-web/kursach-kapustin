@@ -108,3 +108,24 @@ int IncidentRepo::importAll(const vector<Incident>& list, const string& user) {
     }
     return list.size();
 }
+
+int IncidentRepo::restoreAll(const vector<Incident>& list, const string& user) {
+    db_.run("tx_begin");
+    try {
+        db_.run("restore_clear");
+        for (const auto& x : list) {
+            auto args = params(x);
+            args.push_back(user);
+            args.push_back(to_string(x.id));
+            db_.run("restore_insert", args);
+        }
+        // Следующая запись получит номер после максимального в копии
+        db_.run("restore_counter");
+        db_.run("log_insert", {user, "Реестр восстановлен из копии. Записей: " + to_string(list.size())});
+        db_.run("tx_commit");
+    } catch (...) {
+        db_.run("tx_rollback");
+        throw;
+    }
+    return list.size();
+}

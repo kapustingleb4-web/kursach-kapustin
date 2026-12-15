@@ -83,14 +83,18 @@ int main() try {
         if(op=="backup") backup.writeAll(repo.all());
         else urgent.writeAll(repo.urgentList());
         action=op=="backup"?"Создана резервная копия":"Сохранён список срочных";
-    } else if (op=="restore" || op=="snapshot") {
-        auto& file = op=="restore"?backup:urgent;
+    } else if (op=="restore" || op=="preview" || op=="snapshot") {
+        auto& file = op=="snapshot"?urgent:backup;
         file.openForRead();
         Incident x;
         vector<Incident> items;
         while(file.next(x)) items.push_back(x);
         if(op=="snapshot") { for(auto& item:items) send(item); return 0; }
-        action="Восстановлено записей: "+to_string(repo.importAll(items,user));
+        for (const auto& item : items)
+            if (item.title.empty() || !isValidDate(item.detectedAt)) return 5;
+        if (op=="preview") { cout << items.size(); return 0; }
+        repo.restoreAll(items,user);
+        return 0;
     } else if(op=="logout") action="Выход из системы";
     else return 3;
     db.run("log_insert",{user,action});

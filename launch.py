@@ -2,8 +2,6 @@ import os
 import psycopg2
 from pathlib import Path
 
-if not os.environ.get('REGISTRATION_CODE'):
-    raise SystemExit('Set REGISTRATION_CODE')
 db = psycopg2.connect(os.environ['DATABASE_URL'])
 with db, db.cursor() as cur:
     cur.execute("SELECT pg_advisory_xact_lock(240715)")

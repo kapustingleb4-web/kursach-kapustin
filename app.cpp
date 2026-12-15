@@ -391,15 +391,10 @@ void App::restore() {
     Incident inc;
     while (backupFile.next(inc)) list.push_back(inc);
     backupFile.close();
-    if (list.empty()) {
-        cout << "Файл пуст: записи отсутствуют.\n";
-        return;
-    }
-    cout << "Записей в резервной копии: " << list.size() << ".\n";
-    if (!confirm("Добавить их в базу данных?")) throw CancelError();
-    int n = incidents.importAll(list, currentUser);
-    writeLog("Восстановлено записей из резервной копии: " + to_string(n));
-    cout << "Добавлено записей: " << n << ". Номера записям присвоены заново.\n";
+    cout << "Записей в копии: " << list.size() << ".\n";
+    if (!confirm("Заменить весь реестр копией? Поздние изменения будут потеряны.")) throw CancelError();
+    int n = incidents.restoreAll(list, currentUser);
+    cout << "Реестр восстановлен. Записей: " << n << ".\n";
 }
 
 void App::showLog() {
