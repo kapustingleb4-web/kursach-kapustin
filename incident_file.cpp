@@ -29,7 +29,7 @@ void IncidentFile::writeHeader(ostream& f) {
     f.write((const char*)&h, sizeof(h));
 }
 
-void IncidentFile::checkHeader(fstream& f) {
+void IncidentFile::checkHeader(istream& f) {
     f.seekg(0, ios::end);
     long long size = f.tellg();
     f.seekg(0, ios::beg);
@@ -48,11 +48,7 @@ void IncidentFile::writeAll(const vector<Incident>& list) {
     {
         ofstream out(tempPath, ios::binary | ios::trunc);
         if (!out) throw FileError("Не удалось создать файл " + path_ + " (нет доступа)");
-        writeHeader(out);
-        for (const Incident& inc : list) {
-            IncidentRecord rec = toRecord(inc);
-            out.write((const char*)&rec, sizeof(rec));
-        }
+        writeStream(out, list);
         if (!out) {
             out.close();
             remove(tempPath.c_str());
@@ -86,3 +82,23 @@ void IncidentFile::close() {
     reader_.clear();
 }
 
+
+void IncidentFile::writeStream(ostream& out, const vector<Incident>& list) {
+    writeHeader(out);
+    for (const auto& item : list) {
+        auto rec = toRecord(item);
+        out.write(reinterpret_cast<const char*>(&rec), sizeof(rec));
+    }
+}
+
+vector<Incident> IncidentFile::readStream(istream& in) {
+    checkHeader(in);
+    vector<Incident> items;
+    IncidentRecord rec;
+    while (in.read(reinterpret_cast<char*>(&rec), sizeof(rec))) {
+        if (!isValidRecord(rec)) throw FileError("Повреждённая запись");
+        items.push_back(fromRecord(rec));
+    }
+    if (!in.eof() || in.gcount()) throw FileError("Ошибка чтения копии");
+    return items;
+}

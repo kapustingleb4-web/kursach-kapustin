@@ -10,7 +10,7 @@ WORKDIR /app
 COPY --from=build /src/web-api .
 COPY *.sql sql/queries/
 COPY *.py *.js *.html *.css demo.json ./
-RUN mkdir data && chown incidents data
+ENV PYTHONDONTWRITEBYTECODE=1
 USER incidents
 EXPOSE 10000
 CMD ["python3","launch.py"]

@@ -16,9 +16,11 @@ public:
     void openForRead();
     bool next(Incident& out);
     void close();
+    void writeStream(ostream& out, const vector<Incident>& list);
+    vector<Incident> readStream(istream& in);
 
 private:
-    void checkHeader(fstream& f);
+    void checkHeader(istream& f);
     void writeHeader(ostream& f);
 
     string path_;

@@ -7,38 +7,50 @@ import secrets
 import subprocess
 from http.cookies import SimpleCookie
 from pathlib import Path
-from time import monotonic
+from contextlib import contextmanager, closing
 
 root = Path(__file__).parent
-sessions = {}
+queries = Path("sql/queries")
 examples = json.loads((root / 'demo.json').read_text())
 
 
-def sync_file(op):
-    name = 'backup.dat' if op in ('backup', 'restore') else 'critical.dat'
-    path = Path('data') / name
-    db = psycopg2.connect(os.environ['DATABASE_URL'])
-    try:
+@contextmanager
+def transaction():
+    with closing(psycopg2.connect(os.getenv('DATABASE_URL', ''))) as db:
         with db, db.cursor() as cur:
-            if op in ('backup', 'urgent'):
-                cur.execute("""INSERT INTO incident_files VALUES (%s, %s)
-                    ON CONFLICT (name) DO UPDATE SET content = excluded.content""",
-                    (name, path.read_bytes()))
-            else:
-                cur.execute('SELECT content FROM incident_files WHERE name = %s', (name,))
-                row = cur.fetchone()
-                if not row:
-                    raise ValueError('Сначала создайте файл.')
-                path.write_bytes(bytes(row[0]))
-    finally:
-        db.close()
+            yield cur
 
 
-def call(op, user='', *args):
+def execute(cur, query, *values):
+    cur.execute((queries / (query + '.sql')).read_text(), values)
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def current_user(token):
+    if not token:
+        return ''
+    with transaction() as cur:
+        execute(cur, 'session_user', token_hash(token))
+        row = cur.fetchone()
+        return row[0] if row else ''
+
+
+def read_copy(name):
+    with transaction() as cur:
+        execute(cur, 'file_read', name)
+        row = cur.fetchone()
+        check(row, 'Сначала создайте копию или список.')
+        return bytes(row[0])
+
+
+def call(op, user='', *args, binary=b''):
     if op == 'snapshot':
-        sync_file(op)
+        binary = read_copy('critical.dat')
     payload = ''.join(str(x) + '\0' for x in (op, user, *args))
-    result = subprocess.run(['./web-api'], input=payload.encode(), stdout=subprocess.PIPE,
+    result = subprocess.run(['./web-api'], input=payload.encode() + binary, stdout=subprocess.PIPE,
                             timeout=20)
     if result.returncode:
         errors = {2: 'Проверьте логин и пароль.',
@@ -50,7 +62,11 @@ def call(op, user='', *args):
             raise ValueError(errors[result.returncode])
         raise RuntimeError()
     if op in ('backup', 'urgent'):
-        sync_file(op)
+        name = 'backup.dat' if op == 'backup' else 'critical.dat'
+        with transaction() as cur:
+            execute(cur, 'file_save', name, result.stdout)
+            execute(cur, 'log_insert_web', user, 'Создана резервная копия' if op == 'backup' else 'Сохранён список срочных')
+        return ''
     return result.stdout.decode()
 
 
@@ -82,11 +98,7 @@ def validate(row):
 
 
 def api(data, token, headers):
-    now = monotonic()
-    for key, (_, expiry) in list(sessions.items()):
-        if expiry <= now:
-            del sessions[key]
-    user = sessions.get(token, ('', 0))[0]
+    user = current_user(token)
     op = data['op']
     if op == 'state':
         return {'user': user, 'configured': bool(user) or call('configured') == '1'}
@@ -96,16 +108,20 @@ def api(data, token, headers):
         pwd = data['pwd']
         check(isinstance(pwd, str) and 6 <= len(pwd) <= 64, 'Пароль должен содержать от 6 до 64 символов.')
         if op == 'password':
+            if not user:
+                raise PermissionError()
             check(isinstance(data['old'], str))
             call(op, name, data['old'], pwd)
-            for key, (owner, _) in list(sessions.items()):
-                if owner == name:
-                    del sessions[key]
         else:
             call(op, name, pwd)
-        sessions.pop(token, None)
         key = secrets.token_urlsafe(32)
-        sessions[key] = (name, now + 28800)
+        with transaction() as cur:
+            execute(cur, 'session_clean')
+            if op == 'password':
+                execute(cur, 'session_revoke', name)
+            if token:
+                execute(cur, 'session_delete', token_hash(token))
+            execute(cur, 'session_create', token_hash(key), name)
         headers.append(('Set-Cookie', 'sid=' + key + '; Path=/; HttpOnly; SameSite=Strict; Secure'))
         return {'user': name}
     if not user:
@@ -113,14 +129,12 @@ def api(data, token, headers):
     if op in ('list', 'log', 'snapshot'):
         return rows(op, user)
     if op in ('preview', 'restore'):
-        sync_file('restore')
-        path = Path('data/backup.dat')
-        check(path.is_file(), 'Сначала создайте резервную копию.')
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        copy = read_copy('backup.dat')
+        digest = hashlib.sha256(copy).hexdigest()
         if op == 'preview':
-            return {'count': int(call('preview', user)), 'digest': digest}
+            return {'count': int(call('preview', user, binary=copy)), 'digest': digest}
         check(data.get('digest') == digest, 'Копия изменилась. Подтвердите восстановление заново.')
-        call('restore', user)
+        call('restore', user, binary=copy)
         return {}
     if op == 'save':
         validate(data['row'])
@@ -132,7 +146,8 @@ def api(data, token, headers):
         call(op, user, *(v for row in examples for v in row))
     elif op in ('backup', 'urgent', 'logout'):
         if op == 'logout':
-            sessions.pop(token, None)
+            with transaction() as cur:
+                execute(cur, 'session_delete', token_hash(token))
             headers.append(('Set-Cookie', 'sid=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict; Secure'))
         call(op, user)
     else:

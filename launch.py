@@ -2,12 +2,13 @@ import os
 import psycopg2
 from pathlib import Path
 
-db = psycopg2.connect(os.environ['DATABASE_URL'])
+queries = Path('sql/queries')
+db = psycopg2.connect(os.getenv('DATABASE_URL', ''))
 with db, db.cursor() as cur:
-    cur.execute("SELECT pg_advisory_xact_lock(240715)")
-    cur.execute("SELECT to_regclass('public.incidents')")
+    cur.execute((queries / 'init_lock.sql').read_text())
+    cur.execute((queries / 'init_check.sql').read_text())
     if cur.fetchone()[0] is None:
         cur.execute(Path('sql/queries/schema.sql').read_text())
-    cur.execute('CREATE TABLE IF NOT EXISTS incident_files (name text PRIMARY KEY, content bytea NOT NULL)')
+    cur.execute((queries / 'init_web.sql').read_text())
 db.close()
 os.execlp('gunicorn', 'gunicorn', '-w', '1', '-b', '0.0.0.0:' + os.getenv('PORT','10000'), 'server:app')

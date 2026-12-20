@@ -4,7 +4,8 @@
 #include "console.h"
 #include "errors.h"
 #include <iostream>
-#include <filesystem>
+#include <sstream>
+#include <iterator>
 
 string field() {
     string s;
@@ -25,7 +26,7 @@ int main() try {
     IncidentRepo repo(db);
     Auth auth(db);
     auto op = field(), user = field();
-    IncidentFile backup("data/backup.dat"), urgent("data/critical.dat");
+    IncidentFile codec("копия");
     string action;
     if (op=="configured") { cout << auth.isConfigured(); return 0; }
     if (op=="register") {
@@ -80,15 +81,12 @@ int main() try {
         if(!repo.remove(id)) return 4;
         action="Удалена запись № "+to_string(id);
     } else if (op=="backup" || op=="urgent") {
-        if(op=="backup") backup.writeAll(repo.all());
-        else urgent.writeAll(repo.urgentList());
-        action=op=="backup"?"Создана резервная копия":"Сохранён список срочных";
+        codec.writeStream(cout, op=="backup" ? repo.all() : repo.urgentList());
+        return cout ? 0 : 1;
     } else if (op=="restore" || op=="preview" || op=="snapshot") {
-        auto& file = op=="snapshot"?urgent:backup;
-        file.openForRead();
-        Incident x;
-        vector<Incident> items;
-        while(file.next(x)) items.push_back(x);
+        // После имени пользователя идут двоичные данные без разделителей.
+        istringstream input(string(istreambuf_iterator<char>(cin), {}));
+        auto items = codec.readStream(input);
         if(op=="snapshot") { for(auto& item:items) send(item); return 0; }
         for (const auto& item : items)
             if (item.title.empty() || !isValidDate(item.detectedAt)) return 5;
