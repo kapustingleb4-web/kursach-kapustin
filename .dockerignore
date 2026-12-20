@@ -1,0 +1,8 @@
+*
+!Makefile
+!src/
+!sql/
+!web/
+!include/
+!frontend/
+!demo/

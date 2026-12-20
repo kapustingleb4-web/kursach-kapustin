@@ -1,0 +1,10 @@
+.env
+/build/
+/incidents
+/web-api
+*.log
+*.desktop
+*.docx
+/Архив/
+/Отчёт/
+/Презентация/

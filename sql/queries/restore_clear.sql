@@ -1,0 +1,1 @@
+TRUNCATE incidents RESTART IDENTITY;

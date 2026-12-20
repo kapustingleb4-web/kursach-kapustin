@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const {validate, rows} = require('../web/bridge');
+const examples = require('../demo/demo.json');
+for (const row of examples) validate(row);
+const bytes = Buffer.from(examples.flat().join('\0') + '\0');
+assert.deepEqual(rows(bytes), examples);
+const row = examples[0].slice();
+row[1] = ' ';
+assert.throws(() => validate(row));
+row[1] = 'Тест';
+row[5] = 4;
+row[10] = '';
+assert.throws(() => validate(row));
