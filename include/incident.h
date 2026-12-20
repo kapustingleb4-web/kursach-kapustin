@@ -55,3 +55,4 @@ const vector<Severity>& allSeverities();
 const vector<Status>& allStatuses();
 
 bool isOpen(const Incident& inc);
+bool isValidDate(const string& s);

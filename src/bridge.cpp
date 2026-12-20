@@ -1,7 +1,7 @@
 #include "auth.h"
 #include "incident_repo.h"
 #include "incident_file.h"
-#include "console.h"
+#include "incident.h"
 #include "errors.h"
 #include <iostream>
 #include <sstream>

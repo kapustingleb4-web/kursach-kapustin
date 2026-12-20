@@ -1,6 +1,5 @@
 .env
 /build/
-/incidents
 /web-api
 *.log
 *.desktop

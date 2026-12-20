@@ -99,3 +99,26 @@ const vector<Status>& allStatuses() {
 bool isOpen(const Incident& inc) {
     return inc.status == Status::New || inc.status == Status::InProgress;
 }
+bool isValidDate(const string& s) {
+    if (s.size() != 16) return false;
+    for (int k = 0; k < 16; ++k) {
+        if (k == 4 || k == 7) {
+            if (s[k] != '-') return false;
+        } else if (k == 10) {
+            if (s[k] != ' ') return false;
+        } else if (k == 13) {
+            if (s[k] != ':') return false;
+        } else if (s[k] < '0' || s[k] > '9') {
+            return false;
+        }
+    }
+    int year = stoi(s.substr(0, 4));
+    int month = stoi(s.substr(5, 2));
+    int day = stoi(s.substr(8, 2));
+    int hour = stoi(s.substr(11, 2));
+    int minute = stoi(s.substr(14, 2));
+    if (year < 2000 || year > 2100 || month < 1 || month > 12 || hour > 23 || minute > 59) return false;
+    int monthDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) monthDays[1] = 29;
+    return day >= 1 && day <= monthDays[month - 1];
+}
